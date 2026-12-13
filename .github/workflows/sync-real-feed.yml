@@ -3,8 +3,16 @@
 # `data/real/`, opening a PR with any changes. ai-agents-research runs the LLM relevance
 # eval on Tuesdays; this runs Wednesday so it picks up the freshest curated jsonl. The
 # gh-pages workflow already redeploys on `data/**`, so merging the sync PR refreshes the
-# deployed "Real" dataset. Merging follows the repo's normal flow (signed-commit ruleset);
-# enabling repo auto-merge + `gh pr merge --auto` would make the refresh fully hands-off.
+# deployed "Real" dataset.
+#
+# Token: events made with the default GITHUB_TOKEN start no normal workflow runs; its
+# `pull_request` runs wait in an approval-required state, so the required CodeQL check never
+# reports and the PR cannot merge. A GitHub App installation token has no such limit
+# (https://docs.github.com/en/actions/using-workflows/triggering-a-workflow). So when the repo
+# variable SYNC_APP_CLIENT_ID and the secret SYNC_APP_PRIVATE_KEY are set, the push and the PR use
+# an App token (contents + pull-requests write); otherwise the run falls back to GITHUB_TOKEN and
+# warns. The signed-commit rule covers only the default branch: the unsigned sync commit on the
+# branch is fine, and the squash merge that auto-merge makes is signed by GitHub.
 
 name: sync-real-feed
 
@@ -25,23 +33,49 @@ jobs:
   sync:
     name: sync curated real feed
     runs-on: ubuntu-latest
+    env:
+      # `secrets` cannot be read in a step `if:`; expose only whether the key is set.
+      HAS_APP_KEY: ${{ secrets.SYNC_APP_PRIVATE_KEY != '' }}
     steps:
+      - name: Mint GitHub App token (opt-in)
+        id: app
+        if: vars.SYNC_APP_CLIENT_ID != '' && env.HAS_APP_KEY == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SYNC_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SYNC_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Warn when no App token is configured
+        if: steps.app.outcome != 'success'
+        run: |
+          echo "::warning::SYNC_APP_CLIENT_ID / SYNC_APP_PRIVATE_KEY not set: falling back to GITHUB_TOKEN. The sync PR will get no required checks (CodeQL) and will not merge."
+
+      # The checkout token is what `git push` uses below (persisted credentials).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.app.outputs.token || github.token }}
 
       - name: Sync curated jsonl from ai-agents-research
         env:
           GH_TOKEN: ${{ github.token }}
           SRC_REPO: qte77/ai-agents-research
-          SRC_PATH: triage/rxiv/data
+          # Space-separated source folders: the weekly feed, plus the KB-cited arXiv papers
+          # (arxiv-kb.jsonl, routed to data/real/arxiv/ by the same prefix rule).
+          SRC_PATHS: triage/rxiv/data triage/kb-papers
         run: |
           set -euo pipefail
           mkdir -p data/real/arxiv data/real/biorxiv data/real/medrxiv
           # List + download each curated jsonl, routing to data/real/<source>/ by the
           # filename's server prefix. Source is a trusted sibling repo I control; names
           # that don't match a known prefix are skipped rather than trusted blindly.
-          gh api "repos/${SRC_REPO}/contents/${SRC_PATH}" \
-            --jq '.[] | select(.name | endswith(".jsonl")) | [.name, .download_url] | @tsv' \
-            > /tmp/feed-files.tsv
+          : > /tmp/feed-files.tsv
+          for src_path in ${SRC_PATHS}; do
+            gh api "repos/${SRC_REPO}/contents/${src_path}" \
+              --jq '.[] | select(.name | endswith(".jsonl")) | [.name, .download_url] | @tsv' \
+              >> /tmp/feed-files.tsv
+          done
           while IFS=$'\t' read -r name url; do
             case "$name" in
               arxiv-*) dest="data/real/arxiv/${name}" ;;
@@ -55,7 +89,7 @@ jobs:
 
       - name: Open a PR if the feed changed
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -75,7 +109,8 @@ jobs:
           pr_url=$(gh pr create --base main --head "${branch}" \
             --title "chore: sync curated real feed" \
             --body "Automated weekly sync of the curated AI-agent paper feed from qte77/ai-agents-research (#92). Merge to refresh the deployed Real dataset.")
-          # Auto-merge on green: GitHub re-signs the squash (satisfies the required_signatures
-          # ruleset) and the pull_request rule needs 0 reviews, so the PR merges itself once
-          # CodeFactor + CodeQL pass — no --admin, no manual step. gh-pages redeploys on data/**.
+          # Auto-merge on green (repo auto-merge is enabled): GitHub signs the squash (satisfies
+          # the required_signatures ruleset) and the pull_request rule needs 0 reviews, so the PR
+          # merges itself once CodeFactor + CodeQL pass. With the GITHUB_TOKEN fallback those
+          # checks never report and the PR just waits. gh-pages redeploys on data/**.
           gh pr merge --auto --squash --delete-branch "${pr_url}"
