@@ -11,8 +11,10 @@
 # (https://docs.github.com/en/actions/using-workflows/triggering-a-workflow). So when the repo
 # variable SYNC_APP_CLIENT_ID and the secret SYNC_APP_PRIVATE_KEY are set, the push and the PR use
 # an App token (contents + pull-requests write); otherwise the run falls back to GITHUB_TOKEN and
-# warns. The signed-commit rule covers only the default branch: the unsigned sync commit on the
-# branch is fine, and the squash merge that auto-merge makes is signed by GitHub.
+# warns. The `main` ruleset requires signed commits on the PR branch too, so the sync commit is made
+# with the GraphQL `createCommitOnBranch` mutation (GitHub signs it server-side for the token's
+# App or bot identity) instead of `git commit` + `git push`, which would be unsigned and block the
+# merge. The squash merge that auto-merge makes is signed by GitHub as well.
 
 name: sync-real-feed
 
@@ -52,10 +54,11 @@ jobs:
         run: |
           echo "::warning::SYNC_APP_CLIENT_ID / SYNC_APP_PRIVATE_KEY not set: falling back to GITHUB_TOKEN. The sync PR will get no required checks (CodeQL) and will not merge."
 
-      # The checkout token is what `git push` uses below (persisted credentials).
+      # No `git push` any more: the commit goes through the API (below), so drop the persisted credentials.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ steps.app.outputs.token || github.token }}
+          persist-credentials: false
 
       - name: Sync curated jsonl from ai-agents-research
         env:
@@ -87,10 +90,13 @@ jobs:
             echo "synced ${dest}"
           done < /tmp/feed-files.tsv
 
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
       - name: Open a PR if the feed changed
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           RUN_ID: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           # Stage first: new weeks arrive as untracked files, which a plain
@@ -100,12 +106,38 @@ jobs:
             echo "No curated-feed changes; nothing to sync."
             exit 0
           fi
+          # Load the new data with the repo's own pipeline so a malformed record
+          # fails the run here instead of auto-merging into the deployed dataset.
+          uv sync --frozen
+          uv run paperverse --data-dir data/real --output "${RUNNER_TEMP}/validate-out"
           branch="chore/sync-real-feed-${RUN_ID}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "${branch}"
-          git commit --no-gpg-sign -m "chore: sync curated real feed from ai-agents-research (#92)"
-          git push origin "${branch}"
+          base_sha=$(git rev-parse HEAD)
+          gh api "repos/${REPO}/git/refs" -f ref="refs/heads/${branch}" -f sha="${base_sha}" --silent
+          # Commit through the API so GitHub signs it (the ruleset requires signatures).
+          # No custom author/committer: that would make the commit unsigned.
+          : > "${RUNNER_TEMP}/additions.jsonl"
+          : > "${RUNNER_TEMP}/deletions.jsonl"
+          while IFS=$'\t' read -r status path; do
+            if [ "${status}" = "D" ]; then
+              jq -cn --arg p "${path}" '{path: $p}' >> "${RUNNER_TEMP}/deletions.jsonl"
+            else
+              base64 -w0 "${path}" > "${RUNNER_TEMP}/blob.b64"
+              jq -cn --arg p "${path}" --rawfile c "${RUNNER_TEMP}/blob.b64" \
+                '{path: $p, contents: $c}' >> "${RUNNER_TEMP}/additions.jsonl"
+            fi
+          done < <(git diff --cached --name-status --no-renames -- data/real)
+          jq -n --arg repo "${REPO}" --arg branch "${branch}" --arg oid "${base_sha}" \
+            --arg headline "chore: sync curated real feed from ai-agents-research (#92)" \
+            --slurpfile add "${RUNNER_TEMP}/additions.jsonl" \
+            --slurpfile del "${RUNNER_TEMP}/deletions.jsonl" \
+            '{query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+              variables: {input: {
+                branch: {repositoryNameWithOwner: $repo, branchName: $branch},
+                expectedHeadOid: $oid,
+                message: {headline: $headline},
+                fileChanges: {additions: $add, deletions: $del}}}}' \
+            > "${RUNNER_TEMP}/commit-request.json"
+          gh api graphql --input "${RUNNER_TEMP}/commit-request.json" --jq '.data.createCommitOnBranch.commit.oid'
           pr_url=$(gh pr create --base main --head "${branch}" \
             --title "chore: sync curated real feed" \
             --body "Automated weekly sync of the curated AI-agent paper feed from qte77/ai-agents-research (#92). Merge to refresh the deployed Real dataset.")
