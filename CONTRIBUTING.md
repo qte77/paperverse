@@ -57,7 +57,7 @@ For hot-reload against source (not the production bundle), use
 ## Commits
 
 Conventional commits: `feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`.
-Commit by topic — one logical change per commit. Commit with `--no-gpg-sign`.
+Commit by topic — one logical change per commit. Commits must be signed: `main` requires signed commits.
 
 ## Branches & PRs
 
