@@ -92,6 +92,12 @@ ui/src/
 - **Real feed** — the curated AI-agent subset from `qte77/ai-agents-research` (produced by
   `gha-rxiv-paper-eval`) is synced weekly into `data/real/` by
   `.github/workflows/sync-real-feed.yml`; the UI's demo↔real toggle selects the dataset.
+  The sync PR can merge on its own only if the GitHub App settings are set: the repository
+  variable `SYNC_APP_CLIENT_ID` and the secret `SYNC_APP_PRIVATE_KEY`, for an App installed on
+  this repo with contents and pull-requests write. With them, the App token creates the sync
+  commit and opens the PR, so the required CodeQL check runs. Without them, the workflow
+  falls back to `GITHUB_TOKEN` and warns in the log and the run summary. That PR gets no
+  required checks and does not merge by itself (#187).
 - **sql.js-fts5 WASM** (~1.16 MB) — FTS5-enabled SQLite in the browser; the default
   sql.js bundles FTS3 only. Served from the Pages base path, loaded in the background
   after first paint so it never blocks the cloud appearing.
