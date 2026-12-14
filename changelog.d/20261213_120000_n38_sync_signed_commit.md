@@ -2,6 +2,7 @@
 ### Fixed
 
 - The weekly `sync-real-feed` workflow now commits through the GraphQL
-  `createCommitOnBranch` mutation so GitHub signs the sync commit (the `main` ruleset
-  requires signatures; the old unsigned `git commit` left sync PRs blocked), and loads the
+  `createCommitOnBranch` mutation instead of an unsigned `git commit` (the `main` ruleset
+  requires signatures). GitHub's docs say such commits are signed "if supported"; no run has
+  confirmed a Verified sync commit yet. The workflow also loads the
   new data with `paperverse` before committing so a malformed record fails the run.
