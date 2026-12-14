@@ -160,6 +160,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
           REPO: ${{ github.repository }}
           FEED_DIR: ${{ runner.temp }}/real-feed
         run: |
@@ -194,7 +195,8 @@ jobs:
                 '{path: $p, contents: $c}' >> "${RUNNER_TEMP}/additions.jsonl"
             fi
           done < <(git diff --cached --name-status --no-renames -- data/real)
-          branch="chore/sync-real-feed-${RUN_ID}"
+          # The attempt number keeps a re-run off a branch an earlier attempt left behind.
+          branch="chore/sync-real-feed-${RUN_ID}-${RUN_ATTEMPT}"
           base_sha=$(git rev-parse HEAD)
           jq -n --arg repo "${REPO}" --arg branch "${branch}" --arg oid "${base_sha}" \
             --arg headline "chore: sync curated real feed from ai-agents-research (#92)" \
@@ -208,7 +210,16 @@ jobs:
                 fileChanges: {additions: $add, deletions: $del}}}}' \
             > "${RUNNER_TEMP}/commit-request.json"
           gh api "repos/${REPO}/git/refs" -f ref="refs/heads/${branch}" -f sha="${base_sha}" --silent
-          gh api graphql --input "${RUNNER_TEMP}/commit-request.json" --jq '.data.createCommitOnBranch.commit.oid'
+          # The branch must exist before the mutation. If the commit does not land, delete the
+          # branch this step just created, so no empty branch is left behind.
+          oid=$(gh api graphql --input "${RUNNER_TEMP}/commit-request.json" \
+            --jq '.data.createCommitOnBranch.commit.oid') || oid=""
+          if ! [[ "${oid}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::createCommitOnBranch did not return a commit; deleting ${branch}"
+            gh api -X DELETE "repos/${REPO}/git/refs/heads/${branch}" --silent || true
+            exit 1
+          fi
+          echo "sync commit ${oid}"
           pr_url=$(gh pr create --base main --head "${branch}" \
             --title "chore: sync curated real feed" \
             --body "Automated weekly sync of the curated AI-agent paper feed from qte77/ai-agents-research (#92). Merge to refresh the deployed Real dataset.")
