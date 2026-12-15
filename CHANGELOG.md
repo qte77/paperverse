@@ -16,6 +16,86 @@ Types of changes:
 
 <!-- scriv-insert-here -->
 
+## [0.3.0] - 2026-12-14
+
+### Added
+
+- `robots.txt` with a `Content-Signal: ai-input=yes, ai-train=no` line and an `llms.txt`
+  summary, both served from the deployed site root (`ui/public/`) (#160).
+
+- The sync also pulls `triage/kb-papers/arxiv-kb.jsonl` from ai-agents-research into
+  `data/real/arxiv/` (#187).
+
+### Changed
+
+- The bump, tag and publish release workflows now call the shared `qte77/.github`
+  reusable workflows (SHA-pinned) instead of inline steps; the bump commit is signed
+  via the GitHub API, and `tag-release` gains a `workflow_dispatch` dry run (#148).
+
+- `CONTRIBUTING.md`: merge steps no longer spell out the admin merge flag or the token-unset
+  wrapper; a stale token is fixed in the environment, and merging unsigned commits is the owner's call.
+
+- Release workflows (`bump-my-version.yaml`, `tag-release.yaml`, `publish-release.yaml`)
+  re-pinned to the shared `qte77/.github` reusables at `main` (2026-11-12,
+  `qte77/.github#64`); compatibility checked against the old pin, no breaking
+  input/output changes.
+
+- `ui/`: the sql.js runtime now ships as its own chunk, imported in the background load
+  after first paint and fetched in parallel with `papers.db`. The entry chunk shrinks from
+  625 kB to 577 kB (gzip 160 kB to 145 kB); behaviour is unchanged.
+
+- `ui/`: colour tokens now come from an unedited copy of the brand kit's generated
+  `eyerest.css` (kit 0.5.0, `ui/src/vendor/eyerest.css`), imported by `theme.css`, with no local colour
+  overrides. A weekly `kit-check` workflow warns when the copy drifts from the kit's `main`.
+
+- `CONTRIBUTING.md`: commits must be signed, matching the signature rule on `main`; the old line
+  told contributors to commit without signing.
+
+### Fixed
+
+- The weekly `sync-real-feed` workflow now detects newly published weeks: it stages
+  `data/real/` before checking for changes, because a plain `git diff` ignores the
+  untracked files that new weeks arrive as. Before this fix it reported "nothing to
+  sync" every week (#129).
+
+- `ui/`: pinned `@types/sql.js` to `~1.4.11` and told Dependabot to skip its minor/major
+  updates. The runtime is `sql.js-fts5` 1.4.0, and the 1.16 types describe options it lacks,
+  which broke the typecheck on #185.
+
+- The weekly `sync-real-feed` workflow now commits through the GraphQL
+  `createCommitOnBranch` mutation instead of an unsigned `git commit` (the `main` ruleset
+  requires signatures). GitHub's docs say such commits are signed "if supported"; no run has
+  confirmed a Verified sync commit yet. The workflow also loads the
+  new data with `paperverse` before committing so a malformed record fails the run.
+
+- The weekly `sync-real-feed` workflow now creates its commit and opens its PR with a GitHub
+  App token when `SYNC_APP_CLIENT_ID` (variable) and `SYNC_APP_PRIVATE_KEY` (secret) are set,
+  so the required CodeQL check runs and the PR can auto-merge. Without them it falls back to
+  `GITHUB_TOKEN` and warns in the log and the run summary (#187). That the App's commit shows
+  Verified is expected from GitHub's docs, not yet confirmed by a run.
+
+- The weekly `sync-real-feed` workflow deletes the branch it created when the commit
+  mutation returns no commit, instead of leaving an empty branch, and names the branch
+  after the run attempt as well, so a re-run does not fail on a branch an earlier attempt
+  left behind (#187).
+
+### Security
+
+- `ui/`: bumped `vite` to 8.3.8 (from 8.1.4), clearing five Dependabot alerts
+  (GHSA-587h-7wmj-h5pm high, GHSA-r825-w8mm-5pxw, GHSA-rq7h-c2jc-7f22,
+  GHSA-698v-4r3x-3vcv, GHSA-9jrq-w75r-8gcw). The bump also pulled `postcss` to
+  8.5.32, which brought the transitive `source-map-js` to 1.2.2, clearing
+  GHSA-68fv-2mgg-jv7q (high) and GHSA-fxqj-rqcc-2cmp.
+
+- `ui/`: bumped `vitest` and `@vitest/mocker` to 4.1.12 (from 4.1.10), both already
+  within the declared `^4.1.10` range in `package.json`. Clears GHSA-82fw-gwwq-j7x9
+  and GHSA-qxg6-89mg-rqv8 (Dependabot alerts #25, #12, #11).
+
+- The sync is split into two jobs. `validate` fetches the feed and loads it with `uv` and
+  `paperverse` under a read-only token and no secret; `commit` mints the write token and runs
+  only git, jq and gh on the files `validate` uploaded before loading them. The commit job
+  accepts only regular `.jsonl` files in `data/real/{arxiv,biorxiv,medrxiv}/`.
+
 ## [0.2.0] - 2026-06-27
 
 ### Added
