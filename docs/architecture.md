@@ -92,12 +92,13 @@ ui/src/
 - **Real feed** — the curated AI-agent subset from `qte77/ai-agents-research` (produced by
   `gha-rxiv-paper-eval`) is synced weekly into `data/real/` by
   `.github/workflows/sync-real-feed.yml`; the UI's demo↔real toggle selects the dataset.
-  The sync PR can merge on its own only if the GitHub App settings are set: the repository
-  variable `SYNC_APP_CLIENT_ID` and the secret `SYNC_APP_PRIVATE_KEY`, for an App installed on
-  this repo with contents and pull-requests write. With them, the App token creates the sync
-  commit and opens the PR, so the required CodeQL check runs. Without them, the workflow
-  falls back to `GITHUB_TOKEN` and warns in the log and the run summary. That PR gets no
-  required checks and does not merge by itself (#187).
+  The workflow opens a PR and does not merge it. Someone with write access approves the waiting
+  check runs, looks at the data and merges. That merge starts the Pages deployment; a merge made
+  with `GITHUB_TOKEN` would not (#187). Optional: with the repository variable
+  `SYNC_APP_CLIENT_ID` and the secret `SYNC_APP_PRIVATE_KEY`, for a GitHub App installed on this
+  repo with contents and pull-requests write, the App token creates the commit and the PR, so the
+  checks should start without the approval (not tried yet). Without them, the workflow uses
+  `GITHUB_TOKEN` and warns in the log and the run summary.
 - **sql.js-fts5 WASM** (~1.16 MB) — FTS5-enabled SQLite in the browser; the default
   sql.js bundles FTS3 only. Served from the Pages base path, loaded in the background
   after first paint so it never blocks the cloud appearing.
