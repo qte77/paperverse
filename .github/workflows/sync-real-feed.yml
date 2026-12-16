@@ -1,13 +1,15 @@
 ---
 # Weekly sync of the curated AI-agent paper feed from `qte77/ai-agents-research` into
 # `data/real/`, opening a PR with any changes. ai-agents-research runs the LLM relevance
-# eval on Tuesdays; this runs Wednesday so it picks up the freshest curated jsonl. The
-# gh-pages workflow already redeploys on `data/**`, so merging the sync PR refreshes the
-# deployed "Real" dataset.
+# eval on Tuesdays; this runs Wednesday so it picks up the freshest curated jsonl.
+#
+# The PR is merged by a person, not by this workflow: the gh-pages workflow redeploys on a push
+# that changes `data/**`, but a merge made with GITHUB_TOKEN starts no workflow run, so the
+# deployed "Real" dataset would stay old.
 #
 # Token: events made with the default GITHUB_TOKEN start no normal workflow runs; its
-# `pull_request` runs wait in an approval-required state, so the required CodeQL check never
-# reports and the PR cannot merge. A GitHub App installation token has no such limit
+# `pull_request` runs wait until someone with write access approves them on the PR, and the
+# required CodeQL check reports only after that. A GitHub App installation token has no such limit
 # (https://docs.github.com/en/actions/using-workflows/triggering-a-workflow). So when the repo
 # variable SYNC_APP_CLIENT_ID and the secret SYNC_APP_PRIVATE_KEY are set, the commit and the PR
 # are created with an App token (contents + pull-requests write); otherwise the run falls back to
@@ -142,7 +144,7 @@ jobs:
       - name: Warn when no App token is configured
         if: steps.app.outcome != 'success'
         run: |
-          msg="SYNC_APP_CLIENT_ID / SYNC_APP_PRIVATE_KEY not set: falling back to GITHUB_TOKEN. The sync PR will get no required checks (CodeQL) and will not merge on its own."
+          msg="SYNC_APP_CLIENT_ID / SYNC_APP_PRIVATE_KEY not set: falling back to GITHUB_TOKEN. The sync PR's checks (CodeQL is required) wait until someone with write access approves the runs."
           echo "::warning::${msg}"
           echo "**Warning:** ${msg}" >> "$GITHUB_STEP_SUMMARY"
 
@@ -220,11 +222,7 @@ jobs:
             exit 1
           fi
           echo "sync commit ${oid}"
-          pr_url=$(gh pr create --base main --head "${branch}" \
+          # No auto-merge here: see the note on merging at the top of this file.
+          gh pr create --base main --head "${branch}" \
             --title "chore: sync curated real feed" \
-            --body "Automated weekly sync of the curated AI-agent paper feed from qte77/ai-agents-research (#92). Merge to refresh the deployed Real dataset.")
-          # Auto-merge on green (repo auto-merge is enabled): GitHub signs the squash (satisfies
-          # the required_signatures ruleset) and the pull_request rule needs 0 reviews, so the PR
-          # merges itself once CodeFactor + CodeQL pass. With the GITHUB_TOKEN fallback those
-          # checks never report and the PR just waits. gh-pages redeploys on data/**.
-          gh pr merge --auto --squash --delete-branch "${pr_url}"
+            --body "Automated weekly sync of the curated AI-agent paper feed from qte77/ai-agents-research (#92). If the checks are waiting for approval, approve them, look at the data, then squash-merge: the merge starts the deployment of the Real dataset."
