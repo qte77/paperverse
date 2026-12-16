@@ -5,8 +5,8 @@
 
 ## Status and handoff (read first)
 
-**Updated 2026-11-26.** Lanes A–C shipped. Next: spawn lanes D, E and F below. All three can
-start now. Lane D's live test waits for one owner step.
+**Updated 2026-11-26.** Lanes A–C shipped. Next: spawn lanes E and F below. Both can start now.
+Lane D is done in another way (2026-12-16, #203 and #213): do not build it; row S1 has the flow.
 
 - **Shipped in this arc:**
   - #171: robots.txt and llms.txt (#160).
@@ -18,7 +18,7 @@ start now. Lane D's live test waits for one owner step.
   - #194: sql.js in its own chunk (P1a).
   - #195: unedited kit `eyerest.css` copy plus the weekly drift check (V2; #183 closed).
 - **How to run the next lanes:**
-  1. Spawn lanes D, E and F from the [parallel lanes](#parallel-lanes) table in one message.
+  1. Spawn lanes E and F from the [parallel lanes](#parallel-lanes) table in one message.
      Each lane is a subagent with its own git worktree (Agent tool, `isolation: "worktree"`).
      Each brief names its row, the steps under the table and the limits for every lane.
   2. Main thread, one PR at a time:
@@ -27,8 +27,7 @@ start now. Lane D's live test waits for one owner step.
        to the reviewed head commit.
      - Strike the row in the same PR that ships it. Only the main thread edits this file; a
        lane reports its PR number and the main thread pushes the strike to that branch.
-  3. After lane D merges and the owner has added the secret, the main thread runs the sync by
-     hand to verify it (row S1 done-when). Then S2 (one lane), then S3.
+  3. The next weekly sync PR verifies row S1. Then S2 (one lane), then S3.
   4. V3 is the main thread's browser check of the kit colours. Its first run was stopped at a
      permission prompt, so ask the owner before running it.
 - **Review tiers:**
@@ -38,8 +37,7 @@ start now. Lane D's live test waits for one owner step.
     reusable workflow changes, also check every action inside the new pin against the repo's
     allowed-actions list. A miss there broke Lint MD after #192.
 - **Owner gates:**
-  - Create the `SYNC_PAT` secret: a fine-grained PAT for `qte77/paperverse` only, with Contents
-    and Pull requests set to read/write.
+  - Each weekly sync PR: approve the waiting checks, look at the data, merge (row S1).
   - Go or no-go on P1b.
   - Approve the F1 design note before any F1 code is written.
   - Allow the V3 browser check (its first run was stopped at a permission prompt).
@@ -53,7 +51,8 @@ start now. Lane D's live test waits for one owner step.
   - `main` requires signed commits and the CodeFactor + CodeQL checks.
   - A PR opened by a workflow with its own `GITHUB_TOKEN` gets `pull_request` runs that wait
     for approval ([GitHub docs](https://docs.github.com/en/actions/concepts/security/github_token)).
-    So the required CodeQL check never reports on sync PRs (#188 is a live case). S1 fixes this.
+    So on a sync PR the required CodeQL check reports only after the owner approves the runs
+    (seen on #212); CodeFactor reports at once.
   - The repo's allowed-actions list pins `DavidAnson/markdownlint-cli2-action` to one SHA. The
     next bump of that action inside `qte77/.github` makes Lint MD fail at startup until the
     owner updates the entry.
@@ -72,7 +71,7 @@ How the open rows run in parallel. What is open lives only in the
 
 | Lane | Row | Branch (own worktree) | Touches only | Ends at |
 | --- | --- | --- | --- | --- |
-| D | S1 | `fix/sync-pat` | `.github/workflows/sync-real-feed.yml`, one `changelog.d/` fragment | PR open, actionlint + gates green |
+| ~~D~~ | ~~S1~~ | (superseded by #203 and #213) | | |
 | E | P2 | `feat/adaptive-point-size` | `ui/src/papers.ts`, `ui/src/main.ts` (the `./papers` import :12-24 and :177-190), `ui/tests/papers.test.ts` (new or extended), one `changelog.d/` fragment | PR open, gates + smoke e2e green |
 | F | F1 | `docs/semantic-near` | `docs/plans/semantic-near.md` (new design note) | PR open, docs-only; no code until the owner approves |
 
@@ -86,15 +85,6 @@ How the open rows run in parallel. What is open lives only in the
 
 **Lane steps:**
 
-- **D (S1):**
-  1. Set the job `permissions:` to `contents: read`; the PAT does the writes.
-  2. On the checkout step, set `token: ${{ secrets.SYNC_PAT }}`, so `git push` runs as the PAT
-     and starts `pull_request` CI.
-  3. The download step keeps `github.token`; it only reads a public repo.
-  4. In the "Open a PR" step, set `GH_TOKEN: ${{ secrets.SYNC_PAT }}`. First, fail with
-     `::error::` when the secret is empty.
-  5. Reword the header comment (why a PAT is used, with the docs link).
-  6. Run actionlint. No `${{ }}` of untrusted data may appear inside `run:`.
 - **E (P2):**
   1. RED first: add a pure, unit-tested size function, e.g.
      `computePointSize(radius, count)`, with `count` from `meta.count` (`CloudMeta`, `main.ts:64-65`). It replaces the fixed `radius * 0.08` at
@@ -114,8 +104,9 @@ How the open rows run in parallel. What is open lives only in the
 
 ## Decisions
 
-- **#187 fix (owner, 2026-11-26):** a fine-grained PAT in the `SYNC_PAT` secret, for the sync
-  push and PR only. No GitHub App.
+- **#187 fix (owner, 2026-12-16):** the weekly sync PR is merged by a person, without auto-merge.
+  This replaces the PAT decision of 2026-11-26. A GitHub App token stays optional (#203) and is
+  not set up.
 - **Kit check (owner, 2026-11-26):** keep the unedited copy plus the weekly drift check. A
   relayed "unedited-copy test only" variant was declined.
 - **Colours (owner, 2026-11-25):**
@@ -149,7 +140,7 @@ How the open rows run in parallel. What is open lives only in the
 | `papers.db` schema | `src/paperverse/db.py:27-48` |
 | CI: UI job (typecheck + test, no build) | `.github/workflows/ui.yml:28-30` |
 | CI: deploy (data generation, WASM copy, build) | `.github/workflows/gh-pages.yaml:40-54` |
-| Weekly real-feed sync (lane D) | `.github/workflows/sync-real-feed.yml`: job permissions :16-18, checkout :29, download step (`github.token`) :31-54, open-PR step (`github.token`, push + `gh pr create` + auto-merge) :56-81 |
+| Weekly real-feed sync (lane D) | `.github/workflows/sync-real-feed.yml`: job `validate` fetches and loads the feed with a read-only token; job `commit` makes the signed commit and opens the PR (App token if set, else `GITHUB_TOKEN`). It does not merge |
 | Required checks | CodeQL (`.github/workflows/codeql.yaml`), CodeFactor (app) |
 | Headless browser (patchright in the sibling `../polyfetch-scrape` checkout) | `scripts/capture-readme.py`, `make screenshots` (`Makefile:136-144`) |
 | Store and data contract, lazy-load intent | `docs/decisions/0002-in-browser-store-and-data-contract.md:38` (WASM ~1.16 MB), `:60-63` (`meta.json` sources), `:72-74` (httpvfs needs `fileLength`), `:78-82` (background load) |
@@ -168,7 +159,7 @@ How the open rows run in parallel. What is open lives only in the
 | ~~D1~~ | ~~#192 reusable-workflow pins + trailing comments~~ (shipped: #192) | | |
 | ~~P1a~~ | ~~#43 part 1: `db` + `sql.js-fts5` through a dynamic import~~ (shipped: #194) | | |
 | ~~V2~~ | ~~Kit colours: unedited kit `eyerest.css` copy, `theme.css` reduced to fonts + import, weekly diff check~~ (shipped: #195; #183 closed) | | |
-| S1 | #187 sync PRs: open them with a fine-grained PAT (`SYNC_PAT`) | agent (lane D), then owner (secret) | a manual dispatch opens a sync PR that gets every required check and auto-merges |
+| S1 | #187 sync PRs: the workflow opens them, a person merges them, no auto-merge (#203, #213) | owner (each weekly PR) | on the first sync PR after #213, the owner approves the waiting checks, the data is reviewed, a person merges, and that merge starts the Pages deployment |
 | S2 | #187 add the `triage/kb-papers/` source from ai-agents-research | agent, after S1 | `arxiv-kb.jsonl` lands in `data/real/arxiv/`; `make validate` passes |
 | S3 | #187 one catch-up sync of all weekly files; then close or supersede #188 | agent, after S1 | `main` holds every weekly file; the live page shows the real set |
 | P1b | #43 part 2: `sql.js-httpvfs`, culling / LOD, picking index, sql.js worker | owner (go/no-go) | per-item measurement on the live build shows the gain |

@@ -144,7 +144,7 @@ jobs:
       - name: Warn when no App token is configured
         if: steps.app.outcome != 'success'
         run: |
-          msg="SYNC_APP_CLIENT_ID / SYNC_APP_PRIVATE_KEY not set: falling back to GITHUB_TOKEN. The sync PR's checks (CodeQL is required) wait until someone with write access approves the runs."
+          msg="SYNC_APP_CLIENT_ID / SYNC_APP_PRIVATE_KEY not set: falling back to GITHUB_TOKEN. The sync PR's workflow runs (one is the required CodeQL check) wait until someone with write access approves them."
           echo "::warning::${msg}"
           echo "**Warning:** ${msg}" >> "$GITHUB_STEP_SUMMARY"
 
