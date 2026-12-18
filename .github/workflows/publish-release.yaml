@@ -18,7 +18,7 @@ permissions: {}
 
 jobs:
   publish:
-    uses: qte77/.github/.github/workflows/publish-release.yml@7b5ca50c6cdc0a7d02a908685811abffbc89b163  # main 2026-11-24 (qte77/.github#77)
+    uses: qte77/.github/.github/workflows/publish-release.yml@f3b53acaa9b124a07a3e08ae882e3f010120df07  # main 2026-11-24 (qte77/.github#77)
     permissions:
       contents: write
     with:
