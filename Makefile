@@ -2,6 +2,7 @@
 
 .SILENT:
 .ONESHELL:
+.SHELLFLAGS := -ec
 .PHONY: \
 	setup setup_uv setup_dev setup_lychee setup_md setup_js \
 	lint autofix check_types lint_md lint_links audit \
@@ -39,10 +40,11 @@ setup_dev: setup_uv  ## uv sync (dev + test groups)
 
 setup_lychee:  ## Install lychee link checker (override LYCHEE_URL / LYCHEE_BIN)
 	tmp=$$(mktemp -d)
+	trap 'rm -rf "$$tmp"' EXIT
+	trap 'exit 130' INT TERM  # dash skips the EXIT trap on a signal
 	curl -sSfL $(LYCHEE_URL) | tar xz -C "$$tmp"
 	mkdir -p $(dir $(LYCHEE_BIN))
 	install -m 755 "$$tmp"/lychee-*/lychee $(LYCHEE_BIN)
-	rm -rf "$$tmp"
 	echo "lychee version: $$($(LYCHEE_BIN) --version)"
 
 setup_md:  ## Install markdownlint-cli2 (matches the CI linter)
