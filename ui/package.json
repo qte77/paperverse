@@ -12,13 +12,13 @@
   },
   "devDependencies": {
     "@types/sql.js": "~1.4.11",
-    "@types/three": "^0.187.0",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.4",
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2"
   },
   "dependencies": {
     "sql.js-fts5": "^1.4.0",
-    "three": "^0.187.0"
+    "three": "^0.188.0"
   }
 }
